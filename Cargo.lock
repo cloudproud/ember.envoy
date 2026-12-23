@@ -513,8 +513,8 @@ checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
 
 [[package]]
 name = "ember"
-version = "0.4.0"
-source = "git+https://github.com/cloudproud/ember.rs?tag=v0.4.0#f30e8d71f32bca42208f5c27f1ea0250fcefa232"
+version = "0.5.0"
+source = "git+https://github.com/cloudproud/ember.rs?tag=v0.5.0#7d2c450ece4e77aa99cd01ee7a1bd306bc915878"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -544,7 +544,7 @@ dependencies = [
 
 [[package]]
 name = "ember-envoy"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "ember",
  "envoy-types",

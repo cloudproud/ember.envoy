@@ -12,7 +12,7 @@ Prefer an SDK where you can use one: it also sees principals, spans and database
 - **No gateway yet**: [examples/envoy.yaml](examples/envoy.yaml) is a standalone Envoy in front of the service. That
   Envoy is then on the path of every request, so run replicas of it.
 
-Run one ember-envoy per Ember service. The image, `ghcr.io/cloudproud/ember-envoy:v0.6.0`, is Linux x86-64.
+Run one ember-envoy per Ember service. The image, `ghcr.io/cloudproud/ember-envoy:v0.7.0`, is Linux x86-64.
 
 ## Configure
 
@@ -20,6 +20,8 @@ Run one ember-envoy per Ember service. The image, `ghcr.io/cloudproud/ember-envo
 |---|---|---|
 | `EMBER_ENVOY_ROUTES` | | Comma-separated path templates to capture; see below. |
 | `EMBER_ENVOY_LISTEN` | `0.0.0.0:50051` | Where to accept Envoy's plaintext gRPC. |
+| `EMBER_REDACT` | | Rules that name values to redact; see "Redact values". |
+| `EMBER_IDENTITY_KEY`, or `EMBER_IDENTITY_KEY_FILE` | | Your secret HMAC key for client addresses, 32 to 1024 bytes. |
 | `RUST_LOG` | `info` | The log filter. |
 
 `EMBER_SERVICE`, `EMBER_KEY` or `EMBER_KEY_FILE`, `EMBER_API_URL` and `EMBER_TRUSTED_PROXIES` are those of the
@@ -29,6 +31,21 @@ clients'.
 
 Envoy sends requests as it received them, credentials included, over plaintext gRPC. Keep that hop inside your
 network and let only Envoy reach the port.
+
+## Redact values
+
+ember-envoy replaces passwords, tokens and other secret fields by `[redacted]` before it seals a request. Name what else
+to redact:
+
+```sh
+EMBER_REDACT="query.*, !query.limit, header.referer, body.**.email"
+```
+
+With an identity key, client addresses become keyed hashes and the headers that carry one are redacted. Ember never
+receives the key. The [SDK](https://github.com/cloudproud/ember.rs#redact-values) describes the rules and the key.
+
+An unusable identity key stops ember-envoy at startup. With invalid rules it logs an error and sends nothing. Envoy and
+the service keep working either way.
 
 ## Routes
 
