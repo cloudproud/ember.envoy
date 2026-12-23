@@ -4,7 +4,7 @@ Captures a service's requests from the Envoy in front of it, for services you ca
 vendor's image, a low-code platform, a language without an SDK. Envoy sends it a copy of each request and response
 through [external processing](https://www.envoyproxy.io/docs/envoy/latest/configuration/http/http_filters/ext_proc_filter)
 in shadow mode: it does not wait for an answer and keeps serving when ember-envoy is slow, stopped or unreachable.
-The Rust SDK in this repository then seals the capture inside your network.
+The [Rust SDK](https://github.com/cloudproud/ember.rs) it embeds then seals the capture inside your network.
 
 Prefer an SDK where you can use one: it also sees principals, spans and database calls.
 
@@ -12,7 +12,7 @@ Prefer an SDK where you can use one: it also sees principals, spans and database
 - **No gateway yet**: [examples/envoy.yaml](examples/envoy.yaml) is a standalone Envoy in front of the service. That
   Envoy is then on the path of every request, so run replicas of it.
 
-Run one ember-envoy per Ember service. The image, `ghcr.io/cloudproud/ember-envoy:v0.4.0`, is Linux x86-64.
+Run one ember-envoy per Ember service. The image, `ghcr.io/cloudproud/ember-envoy:v0.5.0`, is Linux x86-64.
 
 ## Configure
 
@@ -23,8 +23,9 @@ Run one ember-envoy per Ember service. The image, `ghcr.io/cloudproud/ember-envo
 | `RUST_LOG` | `info` | The log filter. |
 
 `EMBER_SERVICE`, `EMBER_KEY` or `EMBER_KEY_FILE`, `EMBER_API_URL` and `EMBER_TRUSTED_PROXIES` are those of the
-[SDK](../README.md#capture-requests); the service and a key are required. Set `EMBER_TRUSTED_PROXIES` to the networks
-of the load balancers in front of Envoy, or their addresses count as the clients'.
+[SDK](https://github.com/cloudproud/ember.rs#capture-requests); the service and a key are required. Set
+`EMBER_TRUSTED_PROXIES` to the networks of the load balancers in front of Envoy, or their addresses count as the
+clients'.
 
 Envoy sends requests as it received them, credentials included, over plaintext gRPC. Keep that hop inside your
 network and let only Envoy reach the port.
@@ -71,5 +72,14 @@ service itself sends to Ember under that `traceparent` belong to the same trace.
 
 ## What an event holds
 
-[What gets sent](../README.md#what-gets-sent) lists what an event holds. Headers are as Envoy forwards them, so they
-include those it adds. After a WebSocket upgrade nothing further is captured.
+[What gets sent](https://github.com/cloudproud/ember.rs#what-gets-sent) lists what an event holds. Headers are as
+Envoy forwards them, so they include those it adds. After a WebSocket upgrade nothing further is captured.
+
+## Development
+
+`make lint test` runs clippy and the tests. Capture, masking and sealing are the
+[Rust SDK](https://github.com/cloudproud/ember.rs)'s, pinned by its release tag in `Cargo.toml`: change them there,
+release it and update the tag here.
+
+Pushing a `vX.Y.Z` tag that matches the crate's version tests, publishes `ghcr.io/cloudproud/ember-envoy:vX.Y.Z` and
+creates the GitHub release.

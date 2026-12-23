@@ -1,14 +1,15 @@
 [package]
 name = "ember-envoy"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Envoy external processor that captures a service's requests for Ember"
+repository = "https://github.com/cloudproud/ember.envoy"
 license = "UNLICENSED"
 publish = false
 
 [dependencies]
-ember = { path = "..", features = ["opentelemetry"] }
+ember = { git = "https://github.com/cloudproud/ember.rs", tag = "v0.4.0", features = ["opentelemetry"] }
 envoy-types = "0.8"
 matchit = "0.8"
 opentelemetry-proto = { version = "0.33", default-features = false, features = ["gen-tonic", "trace"] }
@@ -20,3 +21,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]
 tokio = { version = "1.40", features = ["test-util"] }
+
+[profile.dev.package."*"]
+# Sealing in tests.
+opt-level = 2

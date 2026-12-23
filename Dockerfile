@@ -1,8 +1,7 @@
-# Build from the repository root: docker build -f envoy/Dockerfile .
 FROM rust:1-bookworm AS build
 WORKDIR /src
 COPY . .
-RUN cargo build --locked --release -p ember-envoy
+RUN cargo build --locked --release
 
 FROM gcr.io/distroless/cc-debian12:nonroot
 COPY --from=build /src/target/release/ember-envoy /usr/local/bin/ember-envoy
