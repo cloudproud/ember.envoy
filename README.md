@@ -12,7 +12,7 @@ Prefer an SDK where you can use one: it also sees principals, spans and database
 - **No gateway yet**: [examples/envoy.yaml](examples/envoy.yaml) is a standalone Envoy in front of the service. That
   Envoy is then on the path of every request, so run replicas of it.
 
-Run one ember-envoy per Ember service. The image, `ghcr.io/cloudproud/ember-envoy:v0.5.0`, is Linux x86-64.
+Run one ember-envoy per Ember service. The image, `ghcr.io/cloudproud/ember-envoy:v0.6.0`, is Linux x86-64.
 
 ## Configure
 
@@ -35,8 +35,11 @@ network and let only Envoy reach the port.
 Ember learns a profile per method and route template. Envoy does not know the service's router, so name the routes:
 `{name}` matches one path segment and `{*rest}` the remainder. A literal path wins over a wildcard.
 
-- **With routes**, only requests that match one are captured.
-- **Without routes**, every request is captured under its path. Use this only when paths hold few distinct values.
+- **With routes**, only requests that match one are captured. Add `*` to the list to capture the rest too, under their
+  path: `/webhooks/paid,/orders/{id},*`. Prefer it over a route such as `/{*rest}`, which learns the rest as one
+  operation and hides requests for paths that do not exist.
+- **Without routes**, every request is captured under its path. Use this, or `*`, only when paths hold few distinct
+  values.
 
 Give each thing you want learned separately its own literal route, such as one per webhook. One wildcard over all of
 them learns them as a single operation. Templates are readable in Ember: put no secrets or client data in them.

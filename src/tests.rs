@@ -144,11 +144,18 @@ async fn a_stream_is_one_event() {
 
 #[tokio::test]
 async fn only_named_routes_are_captured() {
-    for (routes, captured) in [("/hook", 0), ("", 1)] {
+    for (routes, captured) in [("/hook", 0), ("", 1), ("/hook, *", 1), ("*", 1)] {
         let (_, events, recorded) = play(routes, true, vec![request(true, "GET", "/other"), response(true, "200")]).await;
         assert_eq!(events, captured, "{routes:?}");
         assert_eq!(recorded.holds("GET /other"), captured == 1);
     }
+}
+
+#[tokio::test]
+async fn named_routes_win_over_the_rest() {
+    let (_, events, recorded) = play("*,/run/{id}", true, vec![request(true, "GET", "/run/7"), response(true, "200")]).await;
+    assert_eq!(events, 1);
+    assert!(recorded.holds("GET /run/{id}"));
 }
 
 #[tokio::test]
@@ -198,7 +205,7 @@ async fn envoy_is_let_through_outside_shadow_mode() {
 
 #[test]
 fn invalid_routes_are_errors() {
-    for routes in ["orders", "/a/{id", "/a/{x},/a/{y}"] {
+    for routes in ["orders", "/a/{id", "/a/{x},/a/{y}", "*,orders", "**"] {
         assert!(Routes::parse(routes).is_err(), "{routes}");
     }
 }

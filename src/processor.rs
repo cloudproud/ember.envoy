@@ -16,28 +16,38 @@ use tonic::{Request, Response, Status, Streaming};
 
 use crate::spans::{Finished, Key, Spans};
 
-/// The path templates to capture, in axum's syntax. Without any, every request is captured under its path.
-#[derive(Clone, Default)]
-pub struct Routes(Option<matchit::Router<String>>);
+/// The path templates to capture, in axum's syntax.
+#[derive(Clone)]
+pub struct Routes {
+    router: matchit::Router<String>,
+    /// Capture requests that match no template too, under their path.
+    rest: bool,
+}
 
 impl Routes {
+    /// `*` stands for the rest, and so does an empty list.
     pub fn parse(list: &str) -> Result<Routes, String> {
-        let mut router = None;
+        let mut router = matchit::Router::new();
+        let (mut rest, mut empty) = (false, true);
         for route in list.split(',').map(str::trim).filter(|r| !r.is_empty()) {
+            empty = false;
+            if route == "*" {
+                rest = true;
+                continue;
+            }
             if !route.starts_with('/') {
                 return Err(format!("{route}: a route starts with /"));
             }
-            let router = router.get_or_insert_with(matchit::Router::new);
             router.insert(route, route.to_owned()).map_err(|e| format!("{route}: {e}"))?;
         }
-        Ok(Routes(router))
+        Ok(Routes { router, rest: rest || empty })
     }
 
     /// Whether to capture `path`, and under which template.
     fn find(&self, path: &str) -> Option<Option<&str>> {
-        match &self.0 {
-            None => Some(None),
-            Some(router) => router.at(path).ok().map(|m| Some(m.value.as_str())),
+        match self.router.at(path) {
+            Ok(m) => Some(Some(m.value.as_str())),
+            Err(_) => self.rest.then_some(None),
         }
     }
 }
