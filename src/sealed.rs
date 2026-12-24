@@ -249,7 +249,7 @@ fn attribute<'a>(span: &'a Span, key: &str) -> Option<&'a str> {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs Docker"]
 async fn a_real_envoy() {
-    let running = Running::start("/orders/{id}", "query.q, path.id, body.credential.value").await;
+    let running = Running::start("/orders/{id}", "query.q, path.id, body.card.value").await;
     let (service, port) = (service().await, TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port());
     let config = include_str!("../examples/envoy.yaml")
         .replace("address: 0.0.0.0, port_value: 8080", &format!("address: 127.0.0.1, port_value: {port}"))
@@ -261,7 +261,7 @@ async fn a_real_envoy() {
         .args(["run", "-d", "--network", "host", "--name", &name, "envoyproxy/envoy:v1.36-latest", "--config-yaml", &config])
         .output().unwrap();
     assert!(started.status.success(), "{}", String::from_utf8_lossy(&started.stderr));
-    let body = r#"{"credential":{"value":"private-1"},"password":"private-2","value":"blue"}"#;
+    let body = r#"{"card":{"value":"private-1"},"credential":{"value":"private-2"},"value":"blue"}"#;
     let request = format!(
         "POST /orders/private-3?q=private-4&session_id=private-5&limit=10 HTTP/1.1\r\nhost: shop.test\r\nx-api-key: private-6\r\n\
          authorization: Bearer private-7\r\ncontent-type: application/json\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}",
@@ -294,7 +294,7 @@ async fn a_real_envoy() {
             assert!(headers.contains(&header), "{header:?} in {headers:?}");
         }
         let body = &event.parts.iter().find(|p| p.name == "body").unwrap().data;
-        let redacted = r#"{"credential":{"value":"[redacted]"},"password":"[redacted]","value":"blue"}"#;
+        let redacted = r#"{"card":{"value":"[redacted]"},"credential":{"value":"[redacted]"},"value":"blue"}"#;
         assert_eq!(std::str::from_utf8(body).unwrap(), redacted);
         assert_eq!(event.client_address, CLIENT);
     }

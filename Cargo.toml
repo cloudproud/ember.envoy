@@ -1,6 +1,6 @@
 [package]
 name = "ember-envoy"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Envoy external processor that captures a service's requests for Ember"
@@ -9,7 +9,7 @@ license = "UNLICENSED"
 publish = false
 
 [dependencies]
-ember = { git = "https://github.com/cloudproud/ember.rs", tag = "v0.5.0", features = ["opentelemetry"] }
+ember = { git = "https://github.com/cloudproud/ember.rs", tag = "v0.6.0", features = ["opentelemetry"] }
 envoy-types = "0.8"
 matchit = "0.8"
 opentelemetry-proto = { version = "0.33", default-features = false, features = ["gen-tonic", "trace"] }

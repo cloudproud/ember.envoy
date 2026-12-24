@@ -12,7 +12,7 @@ Prefer an SDK where you can use one: it also sees principals, spans and database
 - **No gateway yet**: [examples/envoy.yaml](examples/envoy.yaml) is a standalone Envoy in front of the service. That
   Envoy is then on the path of every request, so run replicas of it.
 
-Run one ember-envoy per Ember service. The image, `ghcr.io/cloudproud/ember-envoy:v0.7.0`, is Linux x86-64.
+Run one ember-envoy per Ember service. The image, `ghcr.io/cloudproud/ember-envoy:v0.8.0`, is Linux x86-64.
 
 ## Configure
 
@@ -38,7 +38,7 @@ ember-envoy replaces passwords, tokens and other secret fields by `[redacted]` b
 to redact:
 
 ```sh
-EMBER_REDACT="query.*, !query.limit, header.referer, body.**.email, body.credential.value"
+EMBER_REDACT="query.*, !query.limit, header.referer, body.**.email, body.card.value"
 ```
 
 A field called `value` is not secret by itself and stays, unless an object with a secret name holds it: name it by its
