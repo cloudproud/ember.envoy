@@ -70,12 +70,12 @@ mod pb {
 
     #[derive(Clone, PartialEq, prost::Message)]
     pub struct Event {
-        #[prost(string, tag = "7")]
-        pub operation: String,
         #[prost(message, repeated, tag = "9")]
         pub parts: Vec<Part>,
         #[prost(string, tag = "10")]
         pub client_address: String,
+        #[prost(message, repeated, tag = "19")]
+        pub operation: Vec<KeyValue>,
     }
 
     #[derive(Clone, PartialEq, prost::Message)]
@@ -285,7 +285,8 @@ async fn a_real_envoy() {
     assert!(!sealed.contains("private-"), "{sealed}");
     assert_eq!(events.len(), 2);
     for event in &events {
-        assert_eq!(event.operation, "POST /orders/{id}");
+        let operation: Vec<_> = event.operation.iter().map(|p| (p.key.as_str(), p.value.as_str())).collect();
+        assert_eq!(operation, [("method", "POST"), ("route", "/orders/{id}")]);
         assert_eq!(event.pairs("path"), [("id", "[redacted]")]);
         assert_eq!(event.pairs("query"), [("q", "[redacted]"), ("session_id", "[redacted]"), ("limit", "10")]);
         let headers = event.pairs("header");
