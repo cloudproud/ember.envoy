@@ -36,6 +36,17 @@ impl Write for Recorder {
 }
 
 impl Recorder {
+    /// Whether an event has this method and route: `Event.operation`, field 19 with a two-byte tag, as pairs.
+    fn operation(&self, method: &str, route: &str) -> bool {
+        let pair = |key: &str, value: &str| {
+            let field = |tag: u8, s: &str| [&[tag, s.len() as u8], s.as_bytes()].concat();
+            let pair = [field(0x0a, key), field(0x12, value)].concat();
+            [&[0x9a, 0x01, pair.len() as u8], pair.as_slice()].concat()
+        };
+        let operation = [pair("method", method), pair("route", route)].concat();
+        self.0.lock().unwrap().windows(operation.len()).any(|w| w == operation)
+    }
+
     fn holds(&self, text: &str) -> bool {
         self.0.lock().unwrap().windows(text.len()).any(|w| w == text.as_bytes())
     }
@@ -134,7 +145,8 @@ async fn a_stream_is_one_event() {
     ]).await;
     assert!(replies.is_empty(), "shadow mode takes no replies");
     assert_eq!(events, 1);
-    for text in ["POST /run/{workspace}/cdrCreated", r#"{"cdrId":"A1"}"#, "bywatt", "q v", "hooks.test", "192.0.2.7"] {
+    assert!(recorded.operation("POST", "/run/{workspace}/cdrCreated"));
+    for text in [r#"{"cdrId":"A1"}"#, "bywatt", "q v", "hooks.test", "192.0.2.7"] {
         assert!(recorded.holds(text), "{text}");
     }
     assert!(recorded.response("201", "7"));
@@ -147,7 +159,7 @@ async fn only_named_routes_are_captured() {
     for (routes, captured) in [("/hook", 0), ("", 1), ("/hook, *", 1), ("*", 1)] {
         let (_, events, recorded) = play(routes, true, vec![request(true, "GET", "/other"), response(true, "200")]).await;
         assert_eq!(events, captured, "{routes:?}");
-        assert_eq!(recorded.holds("GET /other"), captured == 1);
+        assert_eq!(recorded.operation("GET", "/other"), captured == 1);
     }
 }
 
@@ -155,7 +167,7 @@ async fn only_named_routes_are_captured() {
 async fn named_routes_win_over_the_rest() {
     let (_, events, recorded) = play("*,/run/{id}", true, vec![request(true, "GET", "/run/7"), response(true, "200")]).await;
     assert_eq!(events, 1);
-    assert!(recorded.holds("GET /run/{id}"));
+    assert!(recorded.operation("GET", "/run/{id}"));
 }
 
 #[tokio::test]
