@@ -38,14 +38,26 @@ ember-envoy replaces passwords, tokens and other secret fields by `[redacted]` b
 to redact:
 
 ```sh
-EMBER_REDACT="query.*, !query.limit, header.referer, body.**.email"
+EMBER_REDACT="query.*, !query.limit, header.referer, body.**.email, body.credential.value"
 ```
+
+A field called `value` is not secret by itself and stays, unless an object with a secret name holds it: name it by its
+path, as above.
 
 With an identity key, client addresses become keyed hashes and the headers that carry one are redacted. Ember never
 receives the key. The [SDK](https://github.com/cloudproud/ember.rs#redact-values) describes the rules and the key.
 
 An unusable identity key stops ember-envoy at startup. With invalid rules it logs an error and sends nothing. Envoy and
 the service keep working either way.
+
+These need your attention:
+
+- **Requests without a route** are captured under their path, which is never redacted. Name a route for every path that
+  can hold a secret or client data, such as `/reset/{token}`.
+- **Envoy's spans** repeat some of the request. ember-envoy replaces the path and query in a span's `http.url` by the
+  route, so rules for them need no second one. A rule for `header.user-agent` needs `span.user_agent` too, and tags you
+  add to Envoy's tracing need rules by their own names: `span.NAME`.
+- **Bodies without fields**, such as text and XML, are kept whole. The rule `body` removes bodies entirely.
 
 ## Routes
 
@@ -97,7 +109,7 @@ Envoy forwards them, so they include those it adds. After a WebSocket upgrade no
 
 ## Development
 
-`make lint test` runs clippy and the tests. Capture, masking and sealing are the
+`make lint test` runs clippy and the tests, one of them against a real Envoy in Docker (Linux only). Capture, masking and sealing are the
 [Rust SDK](https://github.com/cloudproud/ember.rs)'s, pinned by its release tag in `Cargo.toml`: change them there,
 release it and update the tag here.
 

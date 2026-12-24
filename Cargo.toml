@@ -20,7 +20,18 @@ tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]
-tokio = { version = "1.40", features = ["test-util"] }
+aes-gcm = "0.11"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+base64 = "0.22"
+crc32fast = "1.5"
+flate2 = "1"
+getrandom = { version = "0.4", features = ["sys_rng"] }
+hkdf = "0.13"
+prost = "0.14"
+rsa = "0.10"
+sha2 = "0.11"
+tokio = { version = "1.40", features = ["io-util", "test-util"] }
+tokio-stream = { version = "0.1", default-features = false, features = ["net"] }
 
 [profile.dev.package."*"]
 # Sealing in tests.

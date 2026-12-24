@@ -181,9 +181,7 @@ impl Spans {
             done.exchange.set_span(trace, id);
         }
         if let Some(route) = done.exchange.route() {
-            span.attributes.retain(|a| a.key != "http.route");
-            let value = AnyValue { value: Some(any_value::Value::StringValue(route.to_owned())) };
-            span.attributes.push(KeyValue { key: "http.route".into(), value: Some(value), ..Default::default() });
+            describe(&mut span.attributes, route);
         }
         done.send();
         let spans = std::iter::once(span).chain(upstream).collect();
@@ -219,6 +217,35 @@ impl Waiting {
     fn take_upstream(&mut self, server: &Span) -> Vec<Span> {
         self.upstream.remove(&(server.trace_id.clone(), server.span_id.clone())).map(|(_, s)| s).unwrap_or_default()
     }
+}
+
+/// Puts a server span under `route`, without the client data its event holds too. Envoy's `http.url` repeats the path and
+/// query, where redaction rules for `path.id` or `query.q` do not reach; the route takes their place. `peer.address` gets
+/// the name by which the SDK knows a client address, to replace it by its keyed hash.
+pub fn describe(attributes: &mut Vec<KeyValue>, route: &str) {
+    attributes.retain(|a| a.key != "http.route");
+    for a in attributes.iter_mut() {
+        match a.key.as_str() {
+            "http.url" => {
+                let url = match a.value.as_ref().and_then(|v| v.value.as_ref()) {
+                    Some(any_value::Value::StringValue(url)) => url.as_str(),
+                    _ => "",
+                };
+                let origin = url.split_once("://").map_or(String::new(), |(scheme, rest)| {
+                    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+                    format!("{scheme}://{}", authority.rsplit('@').next().unwrap_or_default())
+                });
+                a.value = Some(string(origin + route));
+            }
+            "peer.address" => a.key = "network.peer.address".into(),
+            _ => {}
+        }
+    }
+    attributes.push(KeyValue { key: "http.route".into(), value: Some(string(route.to_owned())), ..Default::default() });
+}
+
+fn string(value: String) -> AnyValue {
+    AnyValue { value: Some(any_value::Value::StringValue(value)) }
 }
 
 fn server_key(span: &Span) -> Option<Key> {

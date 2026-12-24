@@ -19,7 +19,7 @@ use opentelemetry_proto::tonic::common::v1::{AnyValue, KeyValue, any_value};
 use opentelemetry_proto::tonic::trace::v1::{ResourceSpans, ScopeSpans, Span, span::SpanKind};
 
 use crate::processor::{Processor, Routes};
-use crate::spans::{Finished, Key, Spans, WAIT};
+use crate::spans::{Finished, Key, Spans, WAIT, describe};
 
 /// The captured events' bytes.
 #[derive(Clone, Default)]
@@ -324,4 +324,23 @@ async fn waiting_events_are_bounded_and_released() {
     assert_eq!(j.sent().0, 600 - 512);
     j.spans.release();
     assert_eq!(j.sent().0, 600);
+}
+
+#[test]
+fn a_server_span_holds_no_path_or_query() {
+    for (url, want) in [
+        ("https://shop.test/orders/7?q=v", "https://shop.test/orders/{id}"),
+        ("http://shop.test:8080?q=v", "http://shop.test:8080/orders/{id}"),
+        ("http://user:pw@shop.test/orders/7", "http://shop.test/orders/{id}"),
+        ("http://shop.test?to=http://a@b/", "http://shop.test/orders/{id}"),
+        ("/orders/7?to=http", "/orders/{id}"),
+        ("", "/orders/{id}"),
+    ] {
+        let value = |v: &str| Some(AnyValue { value: Some(any_value::Value::StringValue(v.into())) });
+        let pair = |k: &str, v: &str| KeyValue { key: k.into(), value: value(v), ..Default::default() };
+        let mut attributes = vec![pair("http.url", url), pair("peer.address", "192.0.2.7"), pair("http.route", "/old")];
+        describe(&mut attributes, "/orders/{id}");
+        let want = [pair("http.url", want), pair("network.peer.address", "192.0.2.7"), pair("http.route", "/orders/{id}")];
+        assert_eq!(attributes, want, "{url}");
+    }
 }

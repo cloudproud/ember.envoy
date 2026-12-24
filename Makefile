@@ -9,7 +9,7 @@ lint:
 	cargo clippy --locked --all-targets -- -D warnings
 
 test:
-	cargo test --locked
+	cargo test --locked -- --include-ignored
 
 # The version a release tag names.
 check-version:

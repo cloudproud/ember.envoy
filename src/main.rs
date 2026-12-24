@@ -1,6 +1,8 @@
 //! `ember-envoy`: captures the requests that pass through Envoy; see README.md.
 
 mod processor;
+#[cfg(test)]
+mod sealed;
 mod spans;
 #[cfg(test)]
 mod tests;
