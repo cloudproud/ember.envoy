@@ -19,6 +19,7 @@ use opentelemetry_proto::tonic::common::v1::{AnyValue, KeyValue, any_value};
 use opentelemetry_proto::tonic::trace::v1::{ResourceSpans, ScopeSpans, Span, span::SpanKind};
 
 use crate::processor::{Processor, Routes};
+use crate::sealed::pb;
 use crate::spans::{Finished, Key, Spans, WAIT, describe};
 
 /// The captured events' bytes.
@@ -168,6 +169,52 @@ async fn named_routes_win_over_the_rest() {
     let (_, events, recorded) = play("*,/run/{id}", true, vec![request(true, "GET", "/run/7"), response(true, "200")]).await;
     assert_eq!(events, 1);
     assert!(recorded.operation("GET", "/run/{id}"));
+}
+
+/// Every HTTP case of the operation standard as Envoy would report it, judged by the standard's own checker
+/// (tests/conformance/operations.py, needs Python 3).
+#[tokio::test]
+async fn the_operation_standard() {
+    use prost::Message as _;
+    use serde_json::{Map, Value, json};
+
+    let golden: Value = serde_json::from_str(include_str!("../tests/vectors/operations.json")).unwrap();
+    let mut results = Map::new();
+    for case in golden["cases"].as_array().unwrap() {
+        // A route in EMBER_ENVOY_ROUTES has no method: Envoy does not know the service's router.
+        let route = case["route"].as_str().map_or("*", |r| r.split_once(' ').map_or(r, |(_, path)| path));
+        let mut parts = vec![request(true, case["request"]["method"].as_str().unwrap(), case["request"]["target"].as_str().unwrap())];
+        let status = case["status"].to_string();
+        match case["ends"].as_str() {
+            Some("aborted_before_response") => {}
+            Some("aborted_after_headers") => parts.extend([response(false, &status), Part::ResponseBody(body("part", false))]),
+            _ => parts.push(response(true, &status)),
+        }
+        let (_, events, recorded) = play(route, true, parts).await;
+        assert!(events <= 1);
+        let pairs = |p: &[pb::KeyValue]| p.iter().map(|p| json!({"key": p.key, "value": p.value})).collect::<Vec<_>>();
+        let event = (events == 1).then(|| {
+            let e = pb::Event::decode_length_delimited(recorded.0.lock().unwrap().as_slice()).unwrap();
+            let encodings = ["ENCODING_UNSPECIFIED", "ENCODING_PAIRS", "ENCODING_JSON", "ENCODING_FORM", "ENCODING_MULTIPART"];
+            let parts: Vec<_> = e.parts.iter().map(|p| json!({
+                "name": p.name, "sourceWide": p.source_wide, "encoding": encodings[p.encoding as usize], "pairs": pairs(&p.pairs),
+                "origin": if p.origin == 1 { "ORIGIN_SERVICE" } else { "ORIGIN_CLIENT" },
+            })).collect();
+            json!({
+                "id": e.id, "ts": e.ts.to_string(), "source": e.source, "operation": pairs(&e.operation), "unmatched": e.unmatched,
+                "parts": parts, "clientAddress": e.client_address,
+            })
+        });
+        results.insert(case["name"].as_str().unwrap().into(), event.unwrap_or(Value::Null));
+    }
+    let file = std::env::temp_dir().join(format!("ember-envoy-operations-{}.json", std::process::id()));
+    std::fs::write(&file, Value::Object(results).to_string()).unwrap();
+    let checker = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/conformance/operations.py");
+    let out = std::process::Command::new("python3").args([checker, "cases"]).arg(&file).output().unwrap();
+    std::fs::remove_file(&file).unwrap();
+    let report = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{report}{}", String::from_utf8_lossy(&out.stderr));
+    println!("{report}");
 }
 
 #[tokio::test]

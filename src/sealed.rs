@@ -24,7 +24,7 @@ use crate::processor::{Processor, Routes};
 use crate::spans::Spans;
 
 /// The parts of docs/contract.md's messages these tests read or write.
-mod pb {
+pub mod pb {
     #[derive(Clone, PartialEq, prost::Message)]
     pub struct InstanceRegistered {
         #[prost(string, tag = "1")]
@@ -70,6 +70,14 @@ mod pb {
 
     #[derive(Clone, PartialEq, prost::Message)]
     pub struct Event {
+        #[prost(string, tag = "1")]
+        pub id: String,
+        #[prost(int64, tag = "2")]
+        pub ts: i64,
+        #[prost(string, tag = "6")]
+        pub source: String,
+        #[prost(bool, tag = "8")]
+        pub unmatched: bool,
         #[prost(message, repeated, tag = "9")]
         pub parts: Vec<Part>,
         #[prost(string, tag = "10")]
@@ -82,6 +90,12 @@ mod pb {
     pub struct Part {
         #[prost(string, tag = "1")]
         pub name: String,
+        #[prost(bool, tag = "2")]
+        pub source_wide: bool,
+        #[prost(int32, tag = "3")]
+        pub encoding: i32,
+        #[prost(int32, tag = "8")]
+        pub origin: i32,
         #[prost(message, repeated, tag = "4")]
         pub pairs: Vec<KeyValue>,
         #[prost(bytes = "vec", tag = "5")]
