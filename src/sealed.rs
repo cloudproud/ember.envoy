@@ -76,6 +76,10 @@ mod pb {
         pub client_address: String,
         #[prost(message, repeated, tag = "19")]
         pub operation: Vec<KeyValue>,
+        #[prost(message, repeated, tag = "21")]
+        pub fingerprint: Vec<KeyValue>,
+        #[prost(uint64, tag = "22")]
+        pub duration_us: u64,
     }
 
     #[derive(Clone, PartialEq, prost::Message)]
@@ -120,6 +124,10 @@ impl pb::Event {
     fn pairs(&self, part: &str) -> Vec<(&str, &str)> {
         let part = self.parts.iter().find(|p| p.name == part).unwrap();
         part.pairs.iter().map(|p| (p.key.as_str(), p.value.as_str())).collect()
+    }
+
+    fn fingerprint(&self, key: &str) -> Option<&str> {
+        self.fingerprint.iter().find(|p| p.key == key).map(|p| p.value.as_str())
     }
 }
 
@@ -178,7 +186,10 @@ impl Running {
         let ember = ember::Client::new(config).unwrap();
 
         let spans = Spans::new(ember.clone());
-        let processor = Processor { ember: ember.clone(), routes: Routes::parse(routes).unwrap(), spans: spans.clone() };
+        let processor = Processor {
+            ember: ember.clone(), routes: Routes::parse(routes).unwrap(), ja4_header: Some("client-ja4".into()),
+            spans: spans.clone(),
+        };
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = tonic::transport::Server::builder()
@@ -216,6 +227,9 @@ impl Running {
     }
 }
 
+/// How long the service takes to answer.
+const ANSWER: Duration = Duration::from_millis(50);
+
 /// A service that answers every request, and does not read it.
 async fn service() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -224,6 +238,7 @@ async fn service() -> u16 {
         while let Ok((mut stream, _)) = listener.accept().await {
             tokio::spawn(async move {
                 let _ = stream.read(&mut [0; 8192]).await;
+                tokio::time::sleep(ANSWER).await;
                 let _ = stream.write_all(b"HTTP/1.1 201 Created\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok").await;
             });
         }
@@ -246,28 +261,37 @@ fn attribute<'a>(span: &'a Span, key: &str) -> Option<&'a str> {
     }
 }
 
+/// Runs examples/envoy.yaml, changed by `edit`, in front of `service`. Returns the port it listens on.
+async fn envoy(running: &Running, service: u16, edit: impl FnOnce(&str) -> String) -> (Container, u16) {
+    let port = TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port();
+    let config = edit(include_str!("../examples/envoy.yaml"))
+        .replace("address: 0.0.0.0, port_value: 8080", &format!("address: 127.0.0.1, port_value: {port}"))
+        .replace("address: service, port_value: 8000", &format!("address: 127.0.0.1, port_value: {service}"))
+        .replace("address: ember-envoy, port_value: 50051", &format!("address: 127.0.0.1, port_value: {}", running.port));
+    let container = Container(format!("ember-envoy-test-{}-{port}", std::process::id()));
+    let started = std::process::Command::new("docker")
+        .args(["run", "-d", "--network", "host", "--name", &container.0, "envoyproxy/envoy:v1.36-latest"])
+        // Tests run side by side, and Envoys on one host share a socket by this id.
+        .args(["--base-id", &port.to_string(), "--config-yaml", &config])
+        .output().unwrap();
+    assert!(started.status.success(), "{}", String::from_utf8_lossy(&started.stderr));
+    wait("Envoy", || std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()).await;
+    (container, port)
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs Docker"]
 async fn a_real_envoy() {
     let running = Running::start("/orders/{id}", "query.q, path.id, body.card.value").await;
-    let (service, port) = (service().await, TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap().port());
-    let config = include_str!("../examples/envoy.yaml")
-        .replace("address: 0.0.0.0, port_value: 8080", &format!("address: 127.0.0.1, port_value: {port}"))
-        .replace("address: service, port_value: 8000", &format!("address: 127.0.0.1, port_value: {service}"))
-        .replace("address: ember-envoy, port_value: 50051", &format!("address: 127.0.0.1, port_value: {}", running.port));
-    let name = format!("ember-envoy-test-{}", std::process::id());
-    let _container = Container(name.clone());
-    let started = std::process::Command::new("docker")
-        .args(["run", "-d", "--network", "host", "--name", &name, "envoyproxy/envoy:v1.36-latest", "--config-yaml", &config])
-        .output().unwrap();
-    assert!(started.status.success(), "{}", String::from_utf8_lossy(&started.stderr));
+    let service = service().await;
+    let (_container, port) = envoy(&running, service, str::to_owned).await;
     let body = r#"{"card":{"value":"private-1"},"credential":{"value":"private-2"},"value":"blue"}"#;
     let request = format!(
         "POST /orders/private-3?q=private-4&session_id=private-5&limit=10 HTTP/1.1\r\nhost: shop.test\r\nx-api-key: private-6\r\n\
+         accept-language: nl\r\nuser-agent: curl\r\naccept: a\r\ncache-control: no-cache\r\naccept-language: en\r\n\
          authorization: Bearer private-7\r\ncontent-type: application/json\r\nconnection: close\r\ncontent-length: {}\r\n\r\n{body}",
         body.len(),
     );
-    wait("Envoy", || std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()).await;
     // Envoy exports spans every 5 s, and only then do requests wait for theirs.
     for sent in [1, 3] {
         let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
@@ -298,6 +322,10 @@ async fn a_real_envoy() {
         let redacted = r#"{"card":{"value":"[redacted]"},"credential":{"value":"[redacted]"},"value":"blue"}"#;
         assert_eq!(std::str::from_utf8(body).unwrap(), redacted);
         assert_eq!(event.client_address, CLIENT);
+        assert_eq!(event.fingerprint("http.headers"), Some("accept-language,user-agent,accept,cache-control"));
+        // Without the wait for the span, which takes seconds.
+        let duration = Duration::from_micros(event.duration_us);
+        assert!((ANSWER..Duration::from_secs(2)).contains(&duration), "{duration:?}");
     }
     let server = spans.iter().find(|s| s.kind() == SpanKind::Server).unwrap();
     for (key, value) in [("http.route", "/orders/{id}"), ("http.url", "http://shop.test/orders/{id}"),
@@ -310,12 +338,66 @@ async fn a_real_envoy() {
     assert_eq!(attribute(upstream, "peer.address"), Some(format!("127.0.0.1:{service}").as_str()));
 }
 
+/// Runs openssl with `input` and returns what it prints.
+fn openssl(args: &[&str], input: &str) -> String {
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("openssl").args(args)
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+}
+
+/// Envoy's own digest counts, and what a client sends under the header's name never does.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs Docker and openssl"]
+async fn the_tls_digest_is_envoys() {
+    const FORGED: &str = "t13d1516h2_8daaf6152771_02713d6af862";
+    let head = format!("GET /a HTTP/1.1\r\nhost: localhost\r\nclient-ja4: ja4={FORGED}\r\naccept: a\r\nconnection: close\r\n\r\n");
+    let uncomment = |yaml: &str| {
+        yaml.replace("# listener_filters:", "listener_filters:")
+            .replace("# early_header_mutation_extensions:", "early_header_mutation_extensions:")
+    };
+    let running = Running::start("*", "").await;
+    let service = service().await;
+
+    let (_plain, port) = envoy(&running, service, uncomment).await;
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    stream.write_all(head.as_bytes()).await.unwrap();
+    stream.read_to_end(&mut Vec::new()).await.unwrap();
+    let (events, _) = running.open(1).await;
+    assert_eq!(events[0].fingerprint("tls.ja4"), None, "without TLS");
+    assert_eq!(events[0].fingerprint("http.headers"), Some("accept"));
+
+    // The key and its certificate, both in PEM.
+    let pem = openssl(&["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost", "-keyout", "-"], "");
+    let tls = format!(
+        "filter_chains:\n        - transport_socket:\n            name: envoy.transport_sockets.tls\n            typed_config:\n              \
+         \"@type\": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext\n              \
+         common_tls_context: {{ tls_certificates: [{{ certificate_chain: {{ inline_string: {pem:?} }}, private_key: {{ inline_string: {pem:?} }} }}] }}\n          filters:",
+    );
+    let (_tls, port) = envoy(&running, service, |yaml| {
+        uncomment(yaml).replace("filter_chains:\n        - filters:", &tls)
+    }).await;
+    let address = format!("127.0.0.1:{port}");
+    let client = ["s_client", "-quiet", "-connect", &address, "-servername", "localhost"];
+    let answer = tokio::task::block_in_place(|| openssl(&client, &head));
+    assert!(answer.starts_with("HTTP/1.1 201"), "{answer}");
+    let (events, _) = running.open(2).await;
+    let event = events.iter().find(|e| e.fingerprint("tls.ja4").is_some()).expect("a digest");
+    // TLS 1.3 over TCP to a named host.
+    let digest = event.fingerprint("tls.ja4").unwrap();
+    assert!(digest.starts_with("t13d") && digest.len() == FORGED.len() && digest != FORGED, "{digest}");
+    assert_eq!(event.fingerprint("http.headers"), Some("accept"));
+    assert!(!format!("{events:?}").contains(FORGED));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn invalid_rules_send_nothing() {
     let running = Running::start("*", "query.q, !").await;
     let head = ember::RequestHead {
-        method: "GET", path: "/a", query: Some("q=private"), authority: None, headers: std::iter::empty(), peer: None,
-        route: None, body: false,
+        method: "GET", path: "/a", query: Some("q=private"), authority: None, headers: std::iter::empty(),
+        header_order: true, ja4: None, peer: None, route: None, body: false,
     };
     running.ember.begin(head).finish(200, 0);
     wait("the refusal", || running.ember.stats().unsent == 1).await;

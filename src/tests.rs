@@ -73,7 +73,7 @@ async fn play(routes: &str, shadow: bool, parts: Vec<Part>) -> (Vec<ProcessingRe
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let spans = Spans::new(ember.clone());
-    let processor = Processor { ember: ember.clone(), routes: Routes::parse(routes).unwrap(), spans };
+    let processor = Processor { ember: ember.clone(), routes: Routes::parse(routes).unwrap(), ja4_header: None, spans };
     tokio::spawn(tonic::transport::Server::builder().add_service(ExternalProcessorServer::new(processor)).serve(addr));
     let mut client = loop {
         match ExternalProcessorClient::connect(format!("http://{addr}")).await {
@@ -265,8 +265,8 @@ impl Joining {
 
     fn finish(&self, traceparent: &str, request_id: &str, route: Option<&str>) {
         let exchange = self.ember.begin(ember::RequestHead {
-            method: "POST", path: "/hook", query: None, authority: None, headers: std::iter::empty(), peer: None, route,
-            body: false,
+            method: "POST", path: "/hook", query: None, authority: None, headers: std::iter::empty(), header_order: true,
+            ja4: None, peer: None, route, body: false,
         });
         self.spans.finish(Key::new(traceparent, request_id), Finished { exchange, status: 201, size: 0 });
     }

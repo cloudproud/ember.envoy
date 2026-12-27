@@ -49,12 +49,15 @@ spec:
     spec:
       containers:
         - name: ember-envoy
-          image: ghcr.io/cloudproud/ember-envoy:v0.8.0
+          image: ghcr.io/cloudproud/ember-envoy:v0.10.0
           env:
             - name: EMBER_SERVICE
               value: shop
             - name: EMBER_ENVOY_ROUTES
               value: /orders/{id},/webhooks/paid
+            # Only with the ClientTrafficPolicy at the end.
+            # - name: EMBER_ENVOY_JA4_HEADER
+            #   value: client-ja4
             - name: EMBER_KEY
               valueFrom:
                 secretKeyRef:
@@ -86,3 +89,22 @@ spec:
         backendRefs:
           - name: ember-envoy
             port: 50051
+---
+# Optional: the JA4 digest of the client's TLS handshake; see "Client fingerprint" in README.md. A listener with a
+# ClientTrafficPolicy of its own needs these settings there too.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: ember-ja4
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: gateway
+  tls:
+    fingerprints: [JA4]
+  headers:
+    earlyRequestHeaders:
+      set:
+        - name: client-ja4
+          value: ja4=%TLS_JA4_FINGERPRINT%

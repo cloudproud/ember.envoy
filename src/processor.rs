@@ -16,6 +16,10 @@ use tonic::{Request, Response, Status, Streaming};
 
 use crate::spans::{Finished, Key, Spans};
 
+/// Precedes the digest in [`Processor::ja4_header`]. Envoy does not set a header whose value is empty, so without this a
+/// client's own header would pass whenever Envoy knows no digest, as it does without TLS.
+const JA4: &str = "ja4=";
+
 /// The path templates to capture, in axum's syntax.
 #[derive(Clone)]
 pub struct Routes {
@@ -56,6 +60,8 @@ impl Routes {
 pub struct Processor {
     pub ember: ember::Client,
     pub routes: Routes,
+    /// The header, in lowercase, in which Envoy itself gives the JA4 digest of the client's TLS handshake; see [`JA4`].
+    pub ja4_header: Option<String>,
     pub spans: Spans,
 }
 
@@ -157,7 +163,8 @@ impl Exchange {
 
     /// Queues the event, once. A request that got no response produces none, as in the SDK.
     fn finish(&mut self, processor: &Processor) {
-        if let (Some(exchange), Some(status)) = (self.request.take(), self.status) {
+        if let (Some(mut exchange), Some(status)) = (self.request.take(), self.status) {
+            exchange.end();
             processor.spans.finish(self.key.take(), Finished { exchange, status, size: self.size });
         }
     }
@@ -168,12 +175,17 @@ fn begin(processor: &Processor, h: &HttpHeaders, peer: Option<SocketAddr>) -> Op
     let (method, target) = (text(headers, ":method")?, text(headers, ":path")?);
     let (path, query) = target.split_once('?').map_or((target, None), |(p, q)| (p, Some(q)));
     let route = processor.routes.find(path)?;
+    let ja4_header = processor.ja4_header.as_deref();
+    let ja4 = ja4_header.and_then(|name| text(headers, name)).and_then(|v| v.strip_prefix(JA4));
     Some(processor.ember.begin(ember::RequestHead {
         method,
         path,
         query,
         authority: text(headers, ":authority"),
-        headers: pairs(headers).filter(|(name, _)| !name.starts_with(':')),
+        headers: pairs(headers).filter(|(name, _)| !name.starts_with(':') && Some(*name) != ja4_header),
+        // Envoy sends them as received, except that it moves `host` to `:authority`.
+        header_order: true,
+        ja4,
         peer,
         route,
         body: !h.end_of_stream,
