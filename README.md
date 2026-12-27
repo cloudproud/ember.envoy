@@ -76,6 +76,9 @@ Requests for paths that do not exist show who scans the service. Ember sees them
 Give each thing you want learned separately its own literal route, such as one per webhook. One wildcard over all of
 them learns them as a single operation. Templates are readable in Ember: put no secrets or client data in them.
 
+Events follow Ember's operation standard 1.0 with full capture: an operation is the method and the named route, or the
+request path without one.
+
 ## What Envoy must send
 
 Both examples set these; keep them when you adapt your own configuration:
