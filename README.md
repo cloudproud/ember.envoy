@@ -12,7 +12,7 @@ Prefer an SDK where you can use one: it also sees principals, spans and database
 - **No gateway yet**: [examples/envoy.yaml](examples/envoy.yaml) is a standalone Envoy in front of the service. That
   Envoy is then on the path of every request, so run replicas of it.
 
-Run one ember-envoy per Ember service. The image, `ghcr.io/cloudproud/ember-envoy:v0.9.0`, is Linux x86-64.
+Run one ember-envoy per Ember service. The image, `ghcr.io/cloudproud/ember-envoy:v0.10.0`, is Linux x86-64.
 
 ## Configure
 
@@ -20,6 +20,7 @@ Run one ember-envoy per Ember service. The image, `ghcr.io/cloudproud/ember-envo
 |---|---|---|
 | `EMBER_ENVOY_ROUTES` | | Comma-separated path templates to capture; see below. |
 | `EMBER_ENVOY_LISTEN` | `0.0.0.0:50051` | Where to accept Envoy's plaintext gRPC. |
+| `EMBER_ENVOY_JA4_HEADER` | | The header in which Envoy gives the client's JA4 digest; see "Client fingerprint". |
 | `EMBER_REDACT` | | Rules that name values to redact; see "Redact values". |
 | `EMBER_IDENTITY_KEY`, or `EMBER_IDENTITY_KEY_FILE` | | Your secret HMAC key for client addresses, 32 to 1024 bytes. |
 | `RUST_LOG` | `info` | The log filter. |
@@ -70,6 +71,8 @@ Ember learns a profile per method and route template. Envoy does not know the se
 - **Without routes**, every request is captured under its path. Use this, or `*`, only when paths hold few distinct
   values.
 
+Requests for paths that do not exist show who scans the service. Ember sees them only with `*` or without routes.
+
 Give each thing you want learned separately its own literal route, such as one per webhook. One wildcard over all of
 them learns them as a single operation. Templates are readable in Ember: put no secrets or client data in them.
 
@@ -85,6 +88,34 @@ Both examples set these; keep them when you adapt your own configuration:
 - request and response bodies as `Streamed`. Shadow mode sends no body in the buffered modes. The response body is
   only counted, never kept;
 - the request attribute `source.address`, or events carry no client address.
+
+## Client fingerprint
+
+A scanner that changes its address often keeps its software. Each event therefore says what the client's software shows
+of itself, and Ember compares keyed hashes of these values:
+
+- **The user agent and the order of the headers**, without any setting. `host` is missing from the order, because Envoy
+  moves it. Headers your Envoy configuration adds before ember-envoy count too, unless they start with `x-`.
+- **The [JA4](https://github.com/FoxIO-LLC/ja4) digest of the TLS handshake**, when Envoy ends TLS and you set it up.
+
+For JA4, Envoy 1.35 or Envoy Gateway 1.9 or newer computes the digest and writes it in a request header:
+
+1. Envoy Gateway: apply the `ClientTrafficPolicy` at the end of [examples/envoy-gateway.yaml](examples/envoy-gateway.yaml).
+   Envoy itself: uncomment the two JA4 lines in [examples/envoy.yaml](examples/envoy.yaml).
+2. Then set `EMBER_ENVOY_JA4_HEADER=client-ja4`.
+
+- **Do this on every listener** whose requests reach ember-envoy, also those without TLS. Envoy then overwrites what a
+  client sends under that name. On a listener without it, a client can claim any digest.
+- **Keep `ja4=` before the digest.** Envoy leaves a header alone when its new value would be empty, so without `ja4=` a
+  client's own would pass where Envoy knows no digest.
+- The service receives the header too.
+
+Does a load balancer in front of Envoy end TLS? Then Envoy sees the load balancer's handshake, not the client's. If the
+load balancer gives the bare digest in a header, name that in `EMBER_JA4_HEADER` instead. It counts only from
+`EMBER_TRUSTED_PROXIES`.
+
+To send no fingerprint, redact it, the user agent included: `EMBER_REDACT="fingerprint, header.user-agent"`. Add
+`span.user_agent` when Envoy's spans go to ember-envoy.
 
 ## Join requests to traces
 
@@ -108,11 +139,18 @@ service itself sends to Ember under that `traceparent` belong to the same trace.
 ## What an event holds
 
 [What gets sent](https://github.com/cloudproud/ember.rs#what-gets-sent) lists what an event holds. Headers are as
-Envoy forwards them, so they include those it adds. After a WebSocket upgrade nothing further is captured.
+Envoy forwards them, so they include those it adds. The duration runs from the request's arrival at ember-envoy to the end
+of the response. After a WebSocket upgrade nothing further is captured.
+
+## Upgrade to v0.10.0
+
+Events now hold the client's fingerprint and the request's duration. The platform must accept runtime v0.8.0 first. To keep
+the fingerprint out, set the redaction rules under "Client fingerprint" before you upgrade.
 
 ## Development
 
-`make lint test` runs clippy and the tests, one of them against a real Envoy in Docker (Linux only). Capture, masking and sealing are the
+`make lint test` runs clippy and the tests, some of them against a real Envoy in Docker (Linux only,
+with `openssl`). Capture, masking and sealing are the
 [Rust SDK](https://github.com/cloudproud/ember.rs)'s, pinned by its release tag in `Cargo.toml`: change them there,
 release it and update the tag here.
 

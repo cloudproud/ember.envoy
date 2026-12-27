@@ -36,9 +36,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if var("EMBER_KEY").is_none() && var("EMBER_KEY_FILE").is_none() {
         return Err("set EMBER_KEY or EMBER_KEY_FILE".into());
     }
+    let ja4_header = var("EMBER_ENVOY_JA4_HEADER").map(|n| n.trim().to_ascii_lowercase());
     let ember = ember::Client::from_env()?;
     let spans = spans::Spans::new(ember.clone());
-    let processor = processor::Processor { ember: ember.clone(), routes, spans: spans.clone() };
+    let processor = processor::Processor { ember: ember.clone(), routes, ja4_header, spans: spans.clone() };
     let server = tonic::transport::Server::builder()
         .add_service(ExternalProcessorServer::new(processor))
         .add_service(TraceServiceServer::new(spans.clone()));
