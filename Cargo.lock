@@ -652,7 +652,7 @@ checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
 [[package]]
 name = "ember"
 version = "0.8.0"
-source = "git+https://github.com/cloudproud/ember.rs?rev=7ecfa433d811be99290a0aa9d158ebbfbcf159bc#7ecfa433d811be99290a0aa9d158ebbfbcf159bc"
+source = "git+https://github.com/cloudproud/ember.rs?tag=v0.8.0#49bf2eb7da6ca61951163cd7e1b3e2e94ed0ed52"
 dependencies = [
  "base64 0.22.1",
  "bytes",
